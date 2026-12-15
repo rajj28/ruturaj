@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import fieldSrc from '../assets/clouds/field.png'
 
 const VERT = `
@@ -182,11 +182,23 @@ function compile(gl, type, src) {
 
 export default function DitherSky({ riseRef }) {
   const ref = useRef(null)
+  /* Bumped when the GPU hands a lost context back, so the effect rebuilds. */
+  const [gen, setGen] = useState(0)
 
   useEffect(() => {
     const canvas = ref.current
+    let raf = 0
+    const onLost = (e) => { e.preventDefault(); cancelAnimationFrame(raf) }
+    const onRestored = () => setGen((g) => g + 1)
+    canvas.addEventListener('webglcontextlost', onLost)
+    canvas.addEventListener('webglcontextrestored', onRestored)
+    const unlisten = () => {
+      canvas.removeEventListener('webglcontextlost', onLost)
+      canvas.removeEventListener('webglcontextrestored', onRestored)
+    }
+
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false })
-    if (!gl) return
+    if (!gl || gl.isContextLost()) return unlisten
 
     const prog = gl.createProgram()
     gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VERT))
@@ -233,7 +245,6 @@ export default function DitherSky({ riseRef }) {
     const tex = makeTexture(fieldSrc)
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    let raf = 0
 
     function resize() {
       const w = window.innerWidth
@@ -271,8 +282,9 @@ export default function DitherSky({ riseRef }) {
     return () => {
       cancelAnimationFrame(raf)
       window.removeEventListener('resize', resize)
+      unlisten()
     }
-  }, [riseRef])
+  }, [riseRef, gen])
 
   return <canvas ref={ref} className="sky-canvas gl" aria-hidden="true" />
 }
